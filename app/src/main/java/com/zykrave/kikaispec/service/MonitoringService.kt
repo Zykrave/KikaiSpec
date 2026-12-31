@@ -1,5 +1,6 @@
 package com.zykrave.kikaispec.service
 
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -11,15 +12,18 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import com.zykrave.kikaispec.KikaiSpecApplication
 import com.zykrave.kikaispec.MainActivity
 import com.zykrave.kikaispec.R
-import com.zykrave.kikaispec.KikaiSpecApplication
 import com.zykrave.kikaispec.core.common.Formatters
 import com.zykrave.kikaispec.core.database.MetricSnapshotEntity
 import com.zykrave.kikaispec.core.database.MonitoringSessionEntity
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -29,6 +33,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * User-initiated foreground hardware monitoring service.
@@ -37,8 +42,11 @@ import kotlinx.coroutines.launch
 class MonitoringService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var monitorJob: Job? = null
+    private var finishSessionJob: Job? = null
+
+    @Volatile
     private var sessionId: Long? = null
-    private var samplesRecorded = 0
+    private val samplesRecorded = AtomicInteger(0)
 
     override fun onCreate() {
         super.onCreate()
@@ -52,24 +60,43 @@ class MonitoringService : Service() {
         }
 
         val initialNotif = buildNotification("Initializing live telemetry...")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                NOTIFICATION_ID,
-                initialNotif,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, initialNotif)
+        if (!tryStartForeground(initialNotif)) {
+            _isRunning.value = false
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         startMonitoringLoop()
         return START_NOT_STICKY
     }
 
+    private fun tryStartForeground(notification: Notification): Boolean = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+        true
+    } catch (_: SecurityException) {
+        false
+    } catch (e: Exception) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            e is ForegroundServiceStartNotAllowedException
+        ) {
+            false
+        } else {
+            false
+        }
+    }
+
     private fun startMonitoringLoop() {
         if (monitorJob?.isActive == true) return
         _isRunning.value = true
-        samplesRecorded = 0
+        samplesRecorded.set(0)
 
         val app = application as KikaiSpecApplication
         val repo = app.container.monitoringRepository
@@ -77,49 +104,67 @@ class MonitoringService : Service() {
         val db = app.container.database
 
         monitorJob = serviceScope.launch {
-            val initialPrefs = prefsManager.preferencesFlow.first()
-            sessionId = db.sessionDao().insertSession(
-                MonitoringSessionEntity(
-                    startedAtMs = System.currentTimeMillis(),
-                    intervalMs = initialPrefs.backgroundIntervalMs,
-                    sourceMode = if (app.container.shizukuManager.status.value.isPermissionGranted) "Shizuku-Verified" else "Standard"
+            try {
+                val initialPrefs = prefsManager.preferencesFlow.first()
+                sessionId = db.sessionDao().insertSession(
+                    MonitoringSessionEntity(
+                        startedAtMs = System.currentTimeMillis(),
+                        intervalMs = initialPrefs.backgroundIntervalMs,
+                        sourceMode = if (app.container.shizukuManager.status.value.isPermissionGranted) {
+                            "Shizuku-Verified"
+                        } else {
+                            "Standard"
+                        }
+                    )
                 )
-            )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                sessionId = null
+            }
 
             while (isActive) {
-                val prefs = prefsManager.preferencesFlow.first()
-                val cpu = repo.cpuProvider.readSnapshot()
-                val ram = repo.memoryProvider.getMemorySnapshot()
-                val bat = repo.batteryThermalProvider.getBatterySnapshot()
-                val net = repo.networkProvider.readSnapshot()
+                var intervalMs = DEFAULT_RETRY_INTERVAL_MS
+                try {
+                    val prefs = prefsManager.preferencesFlow.first()
+                    intervalMs = prefs.backgroundIntervalMs
+                    val cpu = repo.cpuProvider.readSnapshot()
+                    val ram = repo.memoryProvider.getMemorySnapshot()
+                    val bat = repo.batteryThermalProvider.getBatterySnapshot()
+                    val net = repo.networkProvider.readSnapshot()
 
-                if (prefs.backgroundRecordHistory) {
-                    db.telemetryDao().insertSnapshot(
-                        MetricSnapshotEntity(
-                            timestampMs = System.currentTimeMillis(),
-                            cpuUtilizationPercent = cpu.overallUtilization.value,
-                            ramUtilizationPercent = ram.utilizationPercent,
-                            ramUsedBytes = ram.usedRamBytes,
-                            batteryPercent = bat.levelPercent,
-                            batteryTempCelsius = bat.temperatureCelsius.value,
-                            downloadBytesPerSec = net.downloadBytesPerSec,
-                            uploadBytesPerSec = net.uploadBytesPerSec,
-                            sessionId = sessionId
+                    if (prefs.backgroundRecordHistory) {
+                        db.telemetryDao().insertSnapshot(
+                            MetricSnapshotEntity(
+                                timestampMs = System.currentTimeMillis(),
+                                cpuUtilizationPercent = cpu.overallUtilization.value,
+                                ramUtilizationPercent = ram.utilizationPercent,
+                                ramUsedBytes = ram.usedRamBytes,
+                                batteryPercent = bat.levelPercent,
+                                batteryTempCelsius = bat.temperatureCelsius.value,
+                                downloadBytesPerSec = net.downloadBytesPerSec,
+                                uploadBytesPerSec = net.uploadBytesPerSec,
+                                sessionId = sessionId
+                            )
                         )
-                    )
-                    samplesRecorded++
+                        samplesRecorded.incrementAndGet()
+                    }
+
+                    val summary = buildString {
+                        cpu.overallUtilization.value?.let { append("CPU ${Formatters.formatPercent(it)} • ") }
+                        append("RAM ${Formatters.formatPercent(ram.utilizationPercent)} • ")
+                        append("BAT ${bat.levelPercent}%")
+                        bat.temperatureCelsius.value?.let { append(" (${Formatters.formatTempC(it)})") }
+                    }
+                    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    nm.notify(NOTIFICATION_ID, buildNotification(summary))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Keep the monitoring loop alive across transient hardware, DB, or notification errors.
                 }
 
-                val summary = buildString {
-                    cpu.overallUtilization.value?.let { append("CPU ${Formatters.formatPercent(it)} • ") }
-                    append("RAM ${Formatters.formatPercent(ram.utilizationPercent)} • ")
-                    append("BAT ${bat.levelPercent}%")
-                    bat.temperatureCelsius.value?.let { append(" (${Formatters.formatTempC(it)})") }
-                }
-                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                nm.notify(NOTIFICATION_ID, buildNotification(summary))
-
-                delay(prefs.backgroundIntervalMs)
+                delay(intervalMs)
             }
         }
     }
@@ -129,24 +174,50 @@ class MonitoringService : Service() {
         monitorJob = null
         _isRunning.value = false
 
-        val idToClose = sessionId
-        val count = samplesRecorded
-        if (idToClose != null) {
-            val db = (application as KikaiSpecApplication).container.database
-            CoroutineScope(Dispatchers.IO).launch {
-                db.sessionDao().finishSession(idToClose, System.currentTimeMillis(), count)
-            }
-            sessionId = null
-        }
-
+        flushSessionIfOpen(cancelScopeAfter = false)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
+    private fun flushSessionIfOpen(cancelScopeAfter: Boolean) {
+        val idToClose = sessionId
+        val count = samplesRecorded.get()
+        sessionId = null
+
+        if (idToClose == null) {
+            if (cancelScopeAfter) {
+                val activeFlush = finishSessionJob
+                if (activeFlush?.isActive == true) {
+                    activeFlush.invokeOnCompletion { serviceScope.cancel() }
+                } else {
+                    serviceScope.cancel()
+                }
+            }
+            return
+        }
+
+        val db = (application as KikaiSpecApplication).container.database
+        val job = serviceScope.launch {
+            try {
+                withContext(NonCancellable) {
+                    runCatching {
+                        db.sessionDao().finishSession(idToClose, System.currentTimeMillis(), count)
+                    }
+                }
+            } finally {
+                if (cancelScopeAfter) {
+                    serviceScope.cancel()
+                }
+            }
+        }
+        finishSessionJob = job
+    }
+
     override fun onDestroy() {
         monitorJob?.cancel()
+        monitorJob = null
         _isRunning.value = false
-        serviceScope.cancel()
+        flushSessionIfOpen(cancelScopeAfter = true)
         super.onDestroy()
     }
 
@@ -206,6 +277,7 @@ class MonitoringService : Service() {
         const val NOTIFICATION_ID = 7001
         const val ACTION_START = "com.zykrave.app.action.START_MONITORING"
         const val ACTION_STOP = "com.zykrave.app.action.STOP_MONITORING"
+        private const val DEFAULT_RETRY_INTERVAL_MS = 5000L
 
         private val _isRunning = MutableStateFlow(false)
         val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
@@ -214,18 +286,13 @@ class MonitoringService : Service() {
             val intent = Intent(context, MonitoringService::class.java).apply {
                 action = ACTION_START
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
+            runCatching { context.startForegroundService(intent) }
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, MonitoringService::class.java).apply {
-                action = ACTION_STOP
+            runCatching {
+                context.stopService(Intent(context, MonitoringService::class.java))
             }
-            context.startService(intent)
         }
     }
 }
