@@ -14,3 +14,7 @@ captures/
 *.keystore
 keystore.properties
 .env
+
+# Signed release APKs & build outputs
+app/release/
+*.apk
