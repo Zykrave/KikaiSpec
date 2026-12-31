@@ -1,0 +1,19 @@
+<resources>
+    <string name="app_name">KikaiSpec</string>
+
+    <!-- Notification Channel -->
+    <string name="monitoring_channel_name">Live Hardware Monitoring</string>
+    <string name="monitoring_channel_desc">Displays active background hardware telemetry started by the user.</string>
+    <string name="monitoring_notif_title">KikaiSpec Monitoring Active</string>
+    <string name="monitoring_action_stop">Stop</string>
+
+    <!-- Content Descriptions -->
+    <string name="cd_app_logo">KikaiSpec official application logo</string>
+    <string name="cd_open_drawer">Open navigation menu</string>
+    <string name="cd_navigate_back">Navigate back</string>
+    <string name="cd_refresh">Refresh readings</string>
+    <string name="cd_move_up">Move card up</string>
+    <string name="cd_move_down">Move card down</string>
+    <string name="cd_search">Search applications</string>
+    <string name="cd_clear_search">Clear search</string>
+</resources>
