@@ -1,28 +1,44 @@
 package com.zykrave.kikaispec.feature.about
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Feedback
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -94,10 +110,7 @@ fun AboutScreen(modifier: Modifier = Modifier) {
                     )
                     Spacer(Modifier.height(CreamInkSpacing.md))
                     Button(
-                        onClick = {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(AppBranding.GITHUB_URL))
-                            runCatching { context.startActivity(intent) }
-                        },
+                        onClick = { openUrl(context, AppBranding.GITHUB_URL) },
                         shape = CreamInkRadius.pill,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = palette.accent,
@@ -141,6 +154,56 @@ fun AboutScreen(modifier: Modifier = Modifier) {
 
         item {
             SpecCard {
+                SectionHeader(title = "Community")
+                LinkRow(
+                    title = "Pixel Purity",
+                    subtitle = "Telegram Wallpaper Channel",
+                    icon = Icons.Outlined.Wallpaper,
+                    onClick = { openUrl(context, AppBranding.TELEGRAM_WALLPAPER_URL) }
+                )
+                LinkRow(
+                    title = "Discord Community",
+                    subtitle = "Join the Zykrave server",
+                    icon = Icons.Outlined.Forum,
+                    onClick = { openUrl(context, AppBranding.DISCORD_COMMUNITY_URL) }
+                )
+                LinkRow(
+                    title = "Zykrave Omniverse",
+                    subtitle = "Telegram Community",
+                    icon = Icons.Outlined.Groups,
+                    onClick = { openUrl(context, AppBranding.TELEGRAM_COMMUNITY_URL) }
+                )
+                LinkRow(
+                    title = "GitHub Profile (Zykrave)",
+                    subtitle = "github.com/Zykrave",
+                    icon = Icons.Outlined.Code,
+                    onClick = { openUrl(context, AppBranding.GITHUB_PROFILE_URL) },
+                    showDivider = false
+                )
+            }
+        }
+
+        item {
+            SpecCard {
+                SectionHeader(title = "Support & Feedback")
+                LinkRow(
+                    title = "Support on Patreon",
+                    subtitle = "Membership & donations",
+                    icon = Icons.Outlined.FavoriteBorder,
+                    onClick = { openUrl(context, AppBranding.PATREON_URL) }
+                )
+                LinkRow(
+                    title = "Feedback Form",
+                    subtitle = "Share bugs, ideas, or suggestions",
+                    icon = Icons.Outlined.Feedback,
+                    onClick = { openUrl(context, AppBranding.FEEDBACK_FORM_URL) },
+                    showDivider = false
+                )
+            }
+        }
+
+        item {
+            SpecCard {
                 SectionHeader(title = "Open-Source Dependencies")
                 KeyValueRow("Jetpack Compose & M3", "Apache License 2.0")
                 KeyValueRow("Room / DataStore / Lifecycle", "Apache License 2.0")
@@ -155,5 +218,65 @@ fun AboutScreen(modifier: Modifier = Modifier) {
         }
 
         item { Spacer(Modifier.height(CreamInkSpacing.lg)) }
+    }
+}
+
+private fun openUrl(context: Context, url: String) {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+    runCatching { context.startActivity(intent) }
+}
+
+@Composable
+private fun LinkRow(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    showDivider: Boolean = true
+) {
+    val palette = LocalCreamInk.current
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(CreamInkRadius.sm)
+                .clickable(onClick = onClick)
+                .heightIn(min = CreamInkSpacing.touchTarget)
+                .padding(vertical = 8.dp, horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = palette.accent,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = palette.textPrimary
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                contentDescription = null,
+                tint = palette.textSecondary,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        if (showDivider) {
+            HorizontalDivider(
+                thickness = CreamInkBorder.hairline,
+                color = palette.divider
+            )
+        }
     }
 }

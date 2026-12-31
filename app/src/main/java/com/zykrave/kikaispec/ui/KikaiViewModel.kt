@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -67,8 +68,12 @@ class KikaiViewModel(private val container: AppContainer) : ViewModel() {
     private val repo = container.monitoringRepository
     private val prefsManager = container.preferencesManager
 
+    private val _initialPreferencesLoaded = MutableStateFlow(false)
+    val initialPreferencesLoaded: StateFlow<Boolean> = _initialPreferencesLoaded.asStateFlow()
+
     val preferences: StateFlow<UserPreferences> = prefsManager.preferencesFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserPreferences())
+        .onEach { _initialPreferencesLoaded.value = true }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UserPreferences())
 
     val shizukuStatus: StateFlow<ShizukuStatus> = repo.shizukuManager.status
     val backgroundServiceRunning: StateFlow<Boolean> = MonitoringService.isRunning

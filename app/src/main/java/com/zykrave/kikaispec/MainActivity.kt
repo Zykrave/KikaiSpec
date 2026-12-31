@@ -23,13 +23,16 @@ class MainActivity : ComponentActivity() {
         )[KikaiViewModel::class.java]
 
         setContent {
+            val prefsLoaded by viewModel.initialPreferencesLoaded.collectAsStateWithLifecycle()
             val prefs by viewModel.preferences.collectAsStateWithLifecycle()
-            KikaiSpecTheme(
-                themeMode = prefs.themeMode,
-                accentPreset = prefs.accentPreset,
-                useDynamicAccent = prefs.useDynamicAccent
-            ) {
-                KikaiSpecApp(viewModel = viewModel)
+            if (prefsLoaded) {
+                KikaiSpecTheme(
+                    themeMode = prefs.themeMode,
+                    accentPreset = prefs.accentPreset,
+                    useDynamicAccent = prefs.useDynamicAccent
+                ) {
+                    KikaiSpecApp(viewModel = viewModel)
+                }
             }
         }
     }
