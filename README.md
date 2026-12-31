@@ -16,6 +16,12 @@
   <img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square" alt="License GPL-3.0" />
 </p>
 
+<p>
+  <a href="https://rookieenough.github.io/Orion-Data/app/?id=kikaispec">
+    <img src="https://img.shields.io/badge/Download_on-Orion_Store-D1243B?style=for-the-badge" alt="Download on Orion Store" />
+  </a>
+</p>
+
 </div>
 
 ---
