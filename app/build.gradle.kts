@@ -59,6 +59,10 @@ android {
   }
 }
 
+base {
+  archivesName.set("KikaiSpec-v${android.defaultConfig.versionName}")
+}
+
 dependencies {
   implementation(platform(libs.androidx.compose.bom))
   implementation(libs.androidx.activity.compose)
